@@ -1,56 +1,97 @@
 import sys
 
-def separa(operacao): # Função que recebe a entrada do terminal e separa ela 
-    operandos = ['+', '-']
-    numeros = []
-    num_s = ''
+class Token:
+    def __init__(self, kind, value):
+        self.kind = kind
+        self.value = value
 
-    for i in operacao: # Percorre toda a string passada no terminal
+class Lexer:
+    def __init__(self, source: str):
+        self.source = source
+        self.position = 0
+        self.next = None
 
-        if i == ' ': # Se for um espaço, desconsidera e não adciona na lista
-            pass
+    def select_next(self):
+        fonte = self.source
+        tamanho = len(fonte)
 
-        elif i not in operandos: # Se não identifica uma operação, é um número
-            num_s += i
+        while self.position < tamanho and fonte[self.position].isspace():
+            self.position += 1
+        
+        if self.position >= tamanho:
+            self.next = Token('EOF', '')
+            return
 
-        else: # Caso contrário salva o número e o operando
-            numeros.append(num_s)
-            numeros.append(i)
-            num_s = ''
+        if fonte[self.position] == '+':
+            self.position += 1
+            self.next = Token('PLUS', '+')
+            return
 
-    numeros.append(num_s)
+        if fonte[self.position] == '-':
+            self.position += 1
+            self.next = Token('MINUS', '-')
+            return
+        
+        if fonte[self.position].isdigit():
+            start = self.position
 
-    return numeros
+            while self.position < tamanho and fonte[self.position].isdigit():
+                self.position += 1
 
-def soma(lista):
-    resultado = int(lista[0]) 
-    i = 1
-    tamanho = len(lista)
+            valor = int(fonte[start:self.position])
+            self.next = Token('INT', valor)
+            return
 
-    while i+1 < tamanho:
-        if lista[i] == '+':
-            resultado += int(lista[i+1])
-        else:
-            resultado -= int(lista[i+1])
-
-        i += 2
-
-    return resultado
-
-def main():
-    operandos = ['+', '-']
-    operacao = sys.argv[1]
-
-    lista = separa(operacao)
-
-    if len(lista) < 3:
-        raise Exception("Quantidade inválida de argumentos")
+class Parser:
+    lex:Lexer= None
     
-    else:
-        resultado = soma(lista)
-        print(resultado)
+    def parse_expression():
+        resultado = 0
 
-    return None
+        if Parser.lex.next.kind != 'INT':
+            raise Exception("[Parser] Unexpected token")
+        
+        resultado += Parser.lex.next.value
+        Parser.lex.select_next()
+
+        
+        while Parser.lex.next.kind in ('PLUS', 'MINUS'):
+            op = Parser.lex.next.kind
+            Parser.lex.select_next()
+
+            if Parser.lex.next.kind != 'INT':
+                raise Exception(f"[Parser] Expected INT after {op}, got {Parser.lex.next.kind}")
+
+            if op == 'PLUS':
+                resultado += Parser.lex.next.value
+
+            else:  
+                resultado -= Parser.lex.next.value
+
+            Parser.lex.select_next()
+
+
+        return resultado
+
+    def run(code: str):
+        Parser.lex = Lexer(code)
+        Parser.lex.select_next()               
+        result = Parser.parse_expression()
+
+        if Parser.lex.next.kind != 'EOF':      
+            raise Exception(f"[Parser] Unexpected token {Parser.lex.next.kind} after end of expression")
+        
+        return result
+    
+    
+def main():
+    if len(sys.argv) < 2:
+        print("[Main] Tamanho inválido para a operação")
+        return
+    
+    code = sys.argv[1]
+
+    print(Parser.run(code))
 
 if __name__ == "__main__":
     main()
