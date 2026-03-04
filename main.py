@@ -43,44 +43,43 @@ class Lexer:
             return
 
 class Parser:
-    lex = None
-    
+    lexer = None
+
+    @staticmethod
     def parse_expression():
         resultado = 0
 
-        if Parser.lex.next.kind != 'INT':
+        if Parser.lexer.next.kind != 'INT':
             raise Exception("[Parser] Unexpected token")
-        
-        resultado += Parser.lex.next.value
-        Parser.lex.select_next()
 
-        
-        while Parser.lex.next.kind in ('PLUS', 'MINUS'):
-            op = Parser.lex.next.kind
-            Parser.lex.select_next()
+        resultado += Parser.lexer.next.value
+        Parser.lexer.select_next()
 
-            if Parser.lex.next.kind != 'INT':
-                raise Exception(f"[Parser] Expected INT after {op}, got {Parser.lex.next.kind}")
+        while Parser.lexer.next.kind in ('PLUS', 'MINUS'):
+            op = Parser.lexer.next.kind
+            Parser.lexer.select_next()
+
+            if Parser.lexer.next.kind != 'INT':
+                raise Exception(f"[Parser] Expected INT after {op}, got {Parser.lexer.next.kind}")
 
             if op == 'PLUS':
-                resultado += Parser.lex.next.value
+                resultado += Parser.lexer.next.value
+            else:
+                resultado -= Parser.lexer.next.value
 
-            else:  
-                resultado -= Parser.lex.next.value
-
-            Parser.lex.select_next()
-
+            Parser.lexer.select_next()
 
         return resultado
 
+    @staticmethod
     def run(code: str):
-        Parser.lex = Lexer(code)
-        Parser.lex.select_next()               
+        Parser.lexer = Lexer(code)
+        Parser.lexer.select_next()
         result = Parser.parse_expression()
 
-        if Parser.lex.next.kind != 'EOF':      
-            raise Exception(f"[Parser] Unexpected token {Parser.lex.next.kind} after end of expression")
-        
+        if Parser.lexer.next.kind != 'EOF':
+            raise Exception(f"[Parser] Unexpected token {Parser.lexer.next.kind} after end of expression")
+
         return result
     
     
