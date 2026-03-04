@@ -110,6 +110,7 @@ def main():
     except Exception as e:
         # Autograder wants errors prefixed with [Lexer], [Parser], or [Semantic]
         print(str(e), file=sys.stderr)
+        sys.exit(1)
 
 if __name__ == "__main__":
     main()
