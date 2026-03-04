@@ -43,7 +43,7 @@ class Lexer:
             return
 
 class Parser:
-    lex:Lexer= None
+    lex = None
     
     def parse_expression():
         resultado = 0
