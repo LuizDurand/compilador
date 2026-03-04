@@ -37,6 +37,11 @@ class Lexer:
             self.next = Token('MINUS', '-')
             return
 
+        if ch == '^':
+            self.position += 1
+            self.next = Token('XOR', '^')
+            return
+
         # Integer literal
         if ch.isdigit():
             start = self.position
@@ -66,7 +71,7 @@ class Parser:
         resultado += Parser.lexer.next.value
         Parser.lexer.select_next()
 
-        while Parser.lexer.next is not None and Parser.lexer.next.kind in ('PLUS', 'MINUS'):
+        while Parser.lexer.next is not None and Parser.lexer.next.kind in ('PLUS', 'MINUS', 'XOR'):
             op = Parser.lexer.next.kind
             Parser.lexer.select_next()
 
@@ -76,8 +81,10 @@ class Parser:
 
             if op == 'PLUS':
                 resultado += Parser.lexer.next.value
-            else:
+            elif op == 'MINUS':
                 resultado -= Parser.lexer.next.value
+            else:  # XOR
+                resultado ^= Parser.lexer.next.value
 
             Parser.lexer.select_next()
 
