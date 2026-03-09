@@ -78,22 +78,13 @@ class Parser:
         if Parser.lexer is None or Parser.lexer.next is None:
             raise Exception("[Parser] Unexpected token")
 
-        resultado = 0
-
-        if Parser.lexer.next.kind != 'INT':
-            raise Exception("[Parser] Unexpected token")
-
-        resultado += Parser.parse_term()
+        resultado = Parser.parse_term()
 
         while Parser.lexer.next is not None and Parser.lexer.next.kind in ('PLUS', 'MINUS'):
             op = Parser.lexer.next.kind
             Parser.lexer.select_next()
 
             prox = Parser.parse_term()
-
-            if Parser.lexer.next is None or Parser.lexer.next.kind != 'INT':
-                got = Parser.lexer.next.kind if Parser.lexer.next is not None else "None"
-                raise Exception(f"[Parser] Expected INT after {op}, got {got}")
 
             if op == 'PLUS':
                 resultado += prox
@@ -106,7 +97,7 @@ class Parser:
     def parse_term():
         resultado = Parser.parse_factor()
         
-        while Parser.lexer.next.kind in ('MULT', 'DIV'):
+        while Parser.lexer.next is not None and Parser.lexer.next.kind in ('MULT', 'DIV'):
             op = Parser.lexer.next.kind
             Parser.lexer.select_next()
 
@@ -114,18 +105,17 @@ class Parser:
 
             if op == 'MULT':
                 resultado *= prox
-
-            else:  
+            else:  # DIV
                 if prox == 0:
-                    raise Exception("Divisão por zero")
-                
+                    raise Exception("[Semantic] Divisão por zero")
                 resultado //= prox
 
         return resultado
 
     @staticmethod
     def parse_factor():
-        resultado = 0
+        if Parser.lexer.next is None:
+            raise Exception("[Parser] Unexpected end of input")
 
         if Parser.lexer.next.kind == 'INT':
             resultado = Parser.lexer.next.value
@@ -144,12 +134,15 @@ class Parser:
             Parser.lexer.select_next() 
             exp = Parser.parse_expression()
 
-            if Parser.lexer.next.kind != 'CLOSE_PAR':
-                raise Exception("Diferente de )")
+            if Parser.lexer.next is None or Parser.lexer.next.kind != 'CLOSE_PAR':
+                raise Exception("[Parser] Expected closing parenthesis")
             
             Parser.lexer.select_next()
             
             return exp
+        
+        # Token inesperado
+        raise Exception(f"[Parser] Unexpected token {Parser.lexer.next.kind}")
 
     @staticmethod
     def run(code: str):
