@@ -36,10 +36,25 @@ class Lexer:
             self.position += 1
             self.next = Token('MINUS', '-')
             return
-
-        if ch == '^':
+        
+        if fonte[self.position] == '*':
             self.position += 1
-            self.next = Token('XOR', '^')
+            self.next = Token('MULT', '*')
+            return
+        
+        if fonte[self.position] == '/':
+            self.position += 1
+            self.next = Token('DIV', '/')
+            return
+        
+        if fonte[self.position] == '(':
+            self.position += 1
+            self.next = Token('OPEN_PAR', '(')
+            return
+        
+        if fonte[self.position] == ')':
+            self.position += 1
+            self.next = Token('CLOSE_PAR', ')')
             return
 
         # Integer literal
@@ -68,27 +83,73 @@ class Parser:
         if Parser.lexer.next.kind != 'INT':
             raise Exception("[Parser] Unexpected token")
 
-        resultado += Parser.lexer.next.value
-        Parser.lexer.select_next()
+        resultado += Parser.parse_term()
 
-        while Parser.lexer.next is not None and Parser.lexer.next.kind in ('PLUS', 'MINUS', 'XOR'):
+        while Parser.lexer.next is not None and Parser.lexer.next.kind in ('PLUS', 'MINUS'):
             op = Parser.lexer.next.kind
             Parser.lexer.select_next()
+
+            prox = Parser.parse_term()
 
             if Parser.lexer.next is None or Parser.lexer.next.kind != 'INT':
                 got = Parser.lexer.next.kind if Parser.lexer.next is not None else "None"
                 raise Exception(f"[Parser] Expected INT after {op}, got {got}")
 
             if op == 'PLUS':
-                resultado += Parser.lexer.next.value
-            elif op == 'MINUS':
-                resultado -= Parser.lexer.next.value
-            else:  # XOR
-                resultado ^= Parser.lexer.next.value
-
-            Parser.lexer.select_next()
+                resultado += prox
+            else:
+                resultado -= prox
 
         return resultado
+    
+    @staticmethod
+    def parse_term():
+        resultado = Parser.parse_factor()
+        
+        while Parser.lexer.next.kind in ('MULT', 'DIV'):
+            op = Parser.lexer.next.kind
+            Parser.lexer.select_next()
+
+            prox = Parser.parse_factor()
+
+            if op == 'MULT':
+                resultado *= prox
+
+            else:  
+                if prox == 0:
+                    raise Exception("Divisão por zero")
+                
+                resultado //= prox
+
+        return resultado
+
+    @staticmethod
+    def parse_factor():
+        resultado = 0
+
+        if Parser.lexer.next.kind == 'INT':
+            resultado = Parser.lexer.next.value
+            Parser.lexer.select_next()
+            return resultado
+
+        if Parser.lexer.next.kind == 'PLUS':
+            Parser.lexer.select_next() 
+            return Parser.parse_factor()
+
+        if Parser.lexer.next.kind == 'MINUS':
+            Parser.lexer.select_next() 
+            return -Parser.parse_factor()
+        
+        if Parser.lexer.next.kind == 'OPEN_PAR':
+            Parser.lexer.select_next() 
+            exp = Parser.parse_expression()
+
+            if Parser.lexer.next.kind != 'CLOSE_PAR':
+                raise Exception("Diferente de )")
+            
+            Parser.lexer.select_next()
+            
+            return exp
 
     @staticmethod
     def run(code: str):
