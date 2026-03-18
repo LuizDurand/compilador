@@ -24,7 +24,10 @@ class BinOp(Node):
             resultado = self.children[0].evaluate() - self.children[1].evaluate()
 
         if self.value == "DIV":
-            resultado = self.children[0].evaluate() // self.children[1].evaluate()
+            divisor = self.children[1].evaluate()
+            if divisor == 0:
+                raise Exception("[Semantic] Division by zero")
+            resultado = self.children[0].evaluate() // divisor
 
         if self.value == "MULT":
             resultado = self.children[0].evaluate() * self.children[1].evaluate()
