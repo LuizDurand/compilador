@@ -1,5 +1,53 @@
 import sys
 
+class Node:
+    def __init__(self, value, children):
+        self.value = value
+        self.children = children
+    def evaluate():
+        pass
+
+class BinOp(Node):
+    def __init__(self, value, children):
+        super().__init__(value, children)
+
+    def evaluate(self):
+        resultado = 0
+
+        if self.value == "PLUS":
+            resultado = self.children[0].evaluate() + self.children[1].evaluate()
+
+        if self.value == "MINUS":
+            resultado = self.children[0].evaluate() - self.children[1].evaluate()
+
+        if self.value == "DIV":
+            resultado = self.children[0].evaluate() // self.children[1].evaluate()
+
+        if self.value == "MULT":
+            resultado = self.children[0].evaluate() * self.children[1].evaluate()
+
+        return resultado 
+
+class IntVal(Node):
+    def __init__(self, value, children):
+        super().__init__(value, children)
+
+    def evaluate(self):
+        return self.value
+    
+class UnOp(Node):
+    def __init__(self, value, children):
+        super().__init__(value, children)
+
+    def evaluate(self):
+        val = self.children.evaluate()
+
+        if self.value == "PLUS":
+            return val
+        
+        else:
+            return -val
+
 class Token:
     def __init__(self, kind, value):
         self.kind = kind
@@ -74,6 +122,7 @@ class Parser:
 
     @staticmethod
     def parse_expression():
+        filhos = []
         # Defensive: lexer must have produced a token
         if Parser.lexer is None or Parser.lexer.next is None:
             raise Exception("[Parser] Unexpected token")
@@ -86,15 +135,15 @@ class Parser:
 
             prox = Parser.parse_term()
 
-            if op == 'PLUS':
-                resultado += prox
-            else:
-                resultado -= prox
+            filhos = [resultado, prox]
+
+            resultado = BinOp(op, filhos) 
 
         return resultado
     
     @staticmethod
     def parse_term():
+        filhos = []
         resultado = Parser.parse_factor()
         
         while Parser.lexer.next is not None and Parser.lexer.next.kind in ('MULT', 'DIV'):
@@ -103,12 +152,9 @@ class Parser:
 
             prox = Parser.parse_factor()
 
-            if op == 'MULT':
-                resultado *= prox
-            else:  # DIV
-                if prox == 0:
-                    raise Exception("[Semantic] Divisão por zero")
-                resultado //= prox
+            filhos = [resultado, prox]
+
+            resultado = BinOp(op, filhos)
 
         return resultado
 
@@ -120,16 +166,18 @@ class Parser:
         if Parser.lexer.next.kind == 'INT':
             resultado = Parser.lexer.next.value
             Parser.lexer.select_next()
-            return resultado
+            return IntVal(resultado, 0)
 
         if Parser.lexer.next.kind == 'PLUS':
-            Parser.lexer.select_next() 
-            return Parser.parse_factor()
+            op = Parser.lexer.select_next() 
+            filho = Parser.parse_factor()
+            return UnOp(op, filho)
 
         if Parser.lexer.next.kind == 'MINUS':
-            Parser.lexer.select_next() 
-            return -Parser.parse_factor()
-        
+            op = Parser.lexer.select_next() 
+            filho = Parser.parse_factor()
+            return UnOp(op, filho)
+
         if Parser.lexer.next.kind == 'OPEN_PAR':
             Parser.lexer.select_next() 
             exp = Parser.parse_expression()
@@ -167,7 +215,7 @@ def main():
     code = sys.argv[1]
 
     try:
-        print(Parser.run(code))
+        print(Parser.run(code).evaluate())
     except Exception as e:
         # Autograder wants errors prefixed with [Lexer], [Parser], or [Semantic]
         print(str(e), file=sys.stderr)
