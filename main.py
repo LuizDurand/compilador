@@ -1,11 +1,13 @@
 import sys
+from abc import ABC, abstractmethod
 
-class Node:
+class Node(ABC):
     def __init__(self, value, children):
         self.value = value
         self.children = children
-        
-    def evaluate():
+
+    @abstractmethod
+    def evaluate(self):
         pass
 
 class BinOp(Node):
