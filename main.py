@@ -23,22 +23,12 @@ class SymbolTable:
     def __init__(self):
         self._table = {}
 
-    @property
-    def table(self):
-        return self._table
-
-    @table.setter
-    def table(self, value):
-        if not isinstance(value, dict):
-            raise TypeError("SymbolTable.table precisa ser um dict")
-        self._table = value
-
-    def get(self, name: str) -> int:
+    def get_value(self, name: str) -> int:
         if name not in self._table:
             raise NameError(f"Variável '{name}' não definida")
         return int(self._table[name].value)
 
-    def set(self, name: str, value: int) -> None:
+    def set_value(self, name: str, value: int) -> None:
         self._table[name] = Variable(int(value))
 
 class Node(ABC):
@@ -97,14 +87,14 @@ class UnOp(Node):
 class Identifier(Node):
     # value = nome da variável (string), sem filhos
     def evaluate(self, st: SymbolTable):
-        return st.get(self.value)
+        return st.get_value(self.value)
 
 class Assignment(Node):
     # children[0] = Identifier (NÃO avaliar), children[1] = expressão
     def evaluate(self, st: SymbolTable):
         name = self.children[0].value
         val = self.children[1].evaluate(st)
-        st.set(name, val)
+        st.set_value(name, val)
         # sem retorno
 
 class Print(Node):
@@ -141,11 +131,6 @@ class Lexer:
         self.source = source
         self.position = 0
         self.next = None
-
-    def _peek(self):
-        if self.position < len(self.source):
-            return self.source[self.position]
-        return ""
 
     def select_next(self):
         fonte = self.source
@@ -235,47 +220,47 @@ class Parser:
     lexer = None
 
     @staticmethod
-    def parseProgram():
+    def parse_program():
         # Program := { Statement [END] } EOF
         children = []
-        while Parser.lex.next.kind != 'EOF':
+        while Parser.lexer.next.kind != 'EOF':
             # permite linhas vazias com ; repetidos
-            stmt = Parser.parseStatement()
+            stmt = Parser.parse_statement()
             children.append(stmt)
             # Consome zero ou mais END após uma instrução (tolerante)
-            while Parser.lex.next.kind == 'END':
-                Parser.lex.select_next()
+            while Parser.lexer.next.kind == 'END':
+                Parser.lexer.select_next()
         return Block(None, children)
 
     @staticmethod
-    def parseStatement():
-        tok = Parser.lex.next
+    def parse_statement():
+        tok = Parser.lexer.next
 
         if tok.kind == 'IDEN':
             # Assignment: IDEN ASSIGN Expression
             ident_name = tok.value
-            Parser.lex.select_next()
-            if Parser.lex.next.kind != 'ASSIGN':
+            Parser.lexer.select_next()
+            if Parser.lexer.next.kind != 'ASSIGN':
                 raise SyntaxError("Esperado '=' após identificador em atribuição")
-            Parser.lex.select_next()
+            Parser.lexer.select_next()
             expr = Parser.parse_expression()
             return Assignment(None, [Identifier(ident_name, []), expr])
 
         if tok.kind == 'PRINT':
             # PRINT '(' Expression ')'
-            Parser.lex.select_next()
-            if Parser.lex.next.kind != 'OPEN_PAR':
+            Parser.lexer.select_next()
+            if Parser.lexer.next.kind != 'OPEN_PAR':
                 raise SyntaxError("Esperado '(' após PRINT")
-            Parser.lex.select_next()
+            Parser.lexer.select_next()
             expr = Parser.parse_expression()
-            if Parser.lex.next.kind != 'CLOSE_PAR':
+            if Parser.lexer.next.kind != 'CLOSE_PAR':
                 raise SyntaxError("Esperado ')' após expressão de PRINT")
-            Parser.lex.select_next()
+            Parser.lexer.select_next()
             return Print(None, [expr])
 
         if tok.kind == 'END':
             # linha vazia ; -> NoOp (consumo em parseProgram)
-            Parser.lex.select_next()
+            Parser.lexer.select_next()
             return NoOp(None, [])
 
         # Também permitir EOF direto como no-op quando não há nada
@@ -366,7 +351,7 @@ class Parser:
         Parser.lexer = Lexer(code)
         Parser.lexer.select_next()
 
-        ast = Parser.parseProgram()
+        ast = Parser.parse_program()
 
         if Parser.lexer.next is None:
             raise Exception("[Parser] Unexpected token")
