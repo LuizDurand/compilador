@@ -8,9 +8,9 @@ import re
 class PrePro:
     @staticmethod
     def filter(code: str) -> str:
-        # Remove // até o fim da linha, preservando a quebra
+        # Remove -- até o fim da linha, preservando a quebra
         # Não insere espaços extras nem remove quebras
-        return re.sub(r"//[^\n]*", "", code)
+        return re.sub(r"--[^\n]*", "", code)
     
 # =========================
 # Tabela de Símbolos
@@ -25,7 +25,7 @@ class SymbolTable:
 
     def get_value(self, name: str) -> int:
         if name not in self._table:
-            raise NameError(f"Variável '{name}' não definida")
+            raise Exception(f"[Semantic] Variável '{name}' não definida")
         return int(self._table[name].value)
 
     def set_value(self, name: str, value: int) -> None:
@@ -37,30 +37,30 @@ class Node(ABC):
         self.children = children
 
     @abstractmethod
-    def evaluate(self):
+    def evaluate(self, st):
         pass
 
 class BinOp(Node):
     def __init__(self, value, children):
         super().__init__(value, children)
 
-    def evaluate(self):
+    def evaluate(self, st):
         resultado = 0
 
         if self.value == "PLUS":
-            resultado = self.children[0].evaluate() + self.children[1].evaluate()
+            resultado = self.children[0].evaluate(st) + self.children[1].evaluate(st)
 
         if self.value == "MINUS":
-            resultado = self.children[0].evaluate() - self.children[1].evaluate()
+            resultado = self.children[0].evaluate(st) - self.children[1].evaluate(st)
 
         if self.value == "DIV":
-            divisor = self.children[1].evaluate()
+            divisor = self.children[1].evaluate(st)
             if divisor == 0:
                 raise Exception("[Semantic] Division by zero")
-            resultado = self.children[0].evaluate() // divisor
+            resultado = self.children[0].evaluate(st) // divisor
 
         if self.value == "MULT":
-            resultado = self.children[0].evaluate() * self.children[1].evaluate()
+            resultado = self.children[0].evaluate(st) * self.children[1].evaluate(st)
 
         return resultado 
 
@@ -68,15 +68,15 @@ class IntVal(Node):
     def __init__(self, value, children):
         super().__init__(value, children)
 
-    def evaluate(self):
+    def evaluate(self, st):
         return self.value
     
 class UnOp(Node):
     def __init__(self, value, children):
         super().__init__(value, children)
 
-    def evaluate(self):
-        val = self.children.evaluate()
+    def evaluate(self, st):
+        val = self.children[0].evaluate(st)
 
         if self.value == "PLUS":
             return val
@@ -136,8 +136,8 @@ class Lexer:
         fonte = self.source
         tamanho = len(fonte)
 
-        # Skip whitespace
-        while self.position < tamanho and fonte[self.position].isspace():
+        # Skip spaces/tabs but keep newlines as END tokens
+        while self.position < tamanho and fonte[self.position] in (' ', '\t', '\r'):
             self.position += 1
 
         # End of input
@@ -156,6 +156,11 @@ class Lexer:
         if ch == '-':
             self.position += 1
             self.next = Token('MINUS', '-')
+            return
+
+        if ch == '\n':
+            self.position += 1
+            self.next = Token('END', '\n')
             return
         
         if fonte[self.position] == '*':
@@ -183,11 +188,6 @@ class Lexer:
             self.next = Token('ASSIGN', '=')
             return
         
-        if ch == ';':
-            self.position += 1
-            self.next = Token('END', ';')
-            return
-
         # Integer literal
         if ch.isdigit():
             start = self.position
@@ -241,7 +241,7 @@ class Parser:
             ident_name = tok.value
             Parser.lexer.select_next()
             if Parser.lexer.next.kind != 'ASSIGN':
-                raise SyntaxError("Esperado '=' após identificador em atribuição")
+                raise Exception("[Parser] Esperado '=' após identificador em atribuição")
             Parser.lexer.select_next()
             expr = Parser.parse_expression()
             return Assignment(None, [Identifier(ident_name, []), expr])
@@ -250,11 +250,11 @@ class Parser:
             # PRINT '(' Expression ')'
             Parser.lexer.select_next()
             if Parser.lexer.next.kind != 'OPEN_PAR':
-                raise SyntaxError("Esperado '(' após PRINT")
+                raise Exception("[Parser] Esperado '(' após PRINT")
             Parser.lexer.select_next()
             expr = Parser.parse_expression()
             if Parser.lexer.next.kind != 'CLOSE_PAR':
-                raise SyntaxError("Esperado ')' após expressão de PRINT")
+                raise Exception("[Parser] Esperado ')' após expressão de PRINT")
             Parser.lexer.select_next()
             return Print(None, [expr])
 
@@ -267,7 +267,7 @@ class Parser:
         if tok.kind == 'EOF':
             return NoOp(None, [])
 
-        raise SyntaxError(f"Instrução inválida começando em token {tok.kind}")
+        raise Exception(f"[Parser] Instrução inválida começando em token {tok.kind}")
 
     @staticmethod
     def parse_expression():
@@ -315,7 +315,7 @@ class Parser:
         if Parser.lexer.next.kind == 'INT':
             resultado = Parser.lexer.next.value
             Parser.lexer.select_next()
-            return IntVal(resultado, 0)
+            return IntVal(resultado, [])
         
         if Parser.lexer.next.kind == 'IDEN':
             name = Parser.lexer.next.value
@@ -323,14 +323,16 @@ class Parser:
             return Identifier(name, [])
 
         if Parser.lexer.next.kind == 'PLUS':
-            op = Parser.lexer.select_next() 
+            op = Parser.lexer.next.kind
+            Parser.lexer.select_next()
             filho = Parser.parse_factor()
-            return UnOp(op, filho)
+            return UnOp(op, [filho])
 
         if Parser.lexer.next.kind == 'MINUS':
-            op = Parser.lexer.select_next() 
+            op = Parser.lexer.next.kind
+            Parser.lexer.select_next()
             filho = Parser.parse_factor()
-            return UnOp(op, filho)
+            return UnOp(op, [filho])
 
         if Parser.lexer.next.kind == 'OPEN_PAR':
             Parser.lexer.select_next() 
@@ -375,10 +377,14 @@ def main():
         print(f"[Main] Erro ao ler arquivo: {e}")
         return
 
-    cleaned = PrePro.filter(raw_code)
-    ast = Parser.run(cleaned)
-    st = SymbolTable()
-    ast.evaluate(st)
+    try:
+        cleaned = PrePro.filter(raw_code + "\n")
+        ast = Parser.run(cleaned)
+        st = SymbolTable()
+        ast.evaluate(st)
+    except Exception as e:
+        print(str(e), file=sys.stderr)
+        sys.exit(1)
 
 if __name__ == "__main__":
     main()
