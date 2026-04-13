@@ -317,6 +317,9 @@ class Parser:
     def parse_statement():
         tok = Parser.lexer.next
 
+        if tok.kind == 'OPEN_BRA':
+            return Parser.parse_block()
+
         if tok.kind == 'IF':
             Parser.lexer.select_next()
 
