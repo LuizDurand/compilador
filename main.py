@@ -46,21 +46,37 @@ class BinOp(Node):
 
     def evaluate(self, st):
         resultado = 0
+        left = self.children[0].evaluate(st)
+        right = self.children[1].evaluate(st)
 
         if self.value == "PLUS":
-            resultado = self.children[0].evaluate(st) + self.children[1].evaluate(st)
+            resultado = left + right
 
         if self.value == "MINUS":
-            resultado = self.children[0].evaluate(st) - self.children[1].evaluate(st)
+            resultado = left - right
 
         if self.value == "DIV":
-            divisor = self.children[1].evaluate(st)
-            if divisor == 0:
+            if right == 0:
                 raise Exception("[Semantic] Division by zero")
-            resultado = self.children[0].evaluate(st) // divisor
+            resultado = left // right
 
         if self.value == "MULT":
-            resultado = self.children[0].evaluate(st) * self.children[1].evaluate(st)
+            resultado = left * right
+
+        if self.value == "EQ":
+            resultado = 1 if left == right else 0
+
+        if self.value == "LT":
+            resultado = 1 if left < right else 0
+
+        if self.value == "GT":
+            resultado = 1 if left > right else 0
+
+        if self.value == "AND":
+            resultado = 1 if (left and right) else 0
+
+        if self.value == "OR":
+            resultado = 1 if (left or right) else 0
 
         return resultado 
 
@@ -80,6 +96,9 @@ class UnOp(Node):
 
         if self.value == "PLUS":
             return val
+
+        if self.value == "NOT":
+            return 0 if val else 1
         
         else:
             return -val
@@ -116,6 +135,26 @@ class NoOp(Node):
         # não faz nada
         return None
 
+class If(Node):
+    def evaluate(self, st: SymbolTable):
+        cond = self.children[0].evaluate(st)
+        if cond:
+            self.children[1].evaluate(st)
+        elif len(self.children) > 2:
+            self.children[2].evaluate(st)
+
+class While(Node):
+    def evaluate(self, st: SymbolTable):
+        while self.children[0].evaluate(st):
+            self.children[1].evaluate(st)
+
+class Read(Node):
+    def evaluate(self, st: SymbolTable):
+        try:
+            return int(input())
+        except Exception:
+            raise Exception("[Semantic] Invalid input for read()")
+
 class Token:
     def __init__(self, kind, value):
         self.kind = kind
@@ -124,7 +163,16 @@ class Token:
 class Lexer:
     RESERVED = {
         "print": "PRINT",
-        "log": "PRINT",   
+        "if": "IF",
+        "else": "ELSE",
+        "while": "WHILE",
+        "read": "READ",
+        "then": "OPEN_IF_BRA",
+        "do": "OPEN_BRA",
+        "end": "CLOSE_BRA",
+        "and": "AND",
+        "or": "OR",
+        "not": "NOT",
     }
 
     def __init__(self, source: str):
@@ -182,6 +230,21 @@ class Lexer:
             self.position += 1
             self.next = Token('CLOSE_PAR', ')')
             return
+
+        if ch == '=' and self.position + 1 < tamanho and fonte[self.position + 1] == '=':
+            self.position += 2
+            self.next = Token('EQ', '==')
+            return
+
+        if ch == '<':
+            self.position += 1
+            self.next = Token('LT', '<')
+            return
+
+        if ch == '>':
+            self.position += 1
+            self.next = Token('GT', '>')
+            return
         
         if ch == '=':
             self.position += 1
@@ -224,17 +287,96 @@ class Parser:
         # Program := { Statement [END] } EOF
         children = []
         while Parser.lexer.next.kind != 'EOF':
-            # permite linhas vazias com ; repetidos
             stmt = Parser.parse_statement()
             children.append(stmt)
-            # Consome zero ou mais END após uma instrução (tolerante)
             while Parser.lexer.next.kind == 'END':
                 Parser.lexer.select_next()
         return Block(None, children)
 
     @staticmethod
+    def parse_block():
+        if Parser.lexer.next.kind != 'OPEN_BRA':
+            raise Exception("[Parser] Expected 'do'")
+
+        Parser.lexer.select_next()
+        children = []
+
+        while Parser.lexer.next.kind != 'CLOSE_BRA':
+            if Parser.lexer.next.kind == 'EOF':
+                raise Exception("[Parser] Unexpected EOF")
+
+            stmt = Parser.parse_statement()
+            children.append(stmt)
+            while Parser.lexer.next.kind == 'END':
+                Parser.lexer.select_next()
+
+        Parser.lexer.select_next()
+        return Block(None, children)
+
+    @staticmethod
     def parse_statement():
         tok = Parser.lexer.next
+
+        if tok.kind == 'IF':
+            Parser.lexer.select_next()
+
+            if Parser.lexer.next.kind != 'OPEN_PAR':
+                raise Exception("[Parser] Expected '('")
+            Parser.lexer.select_next()
+
+            condition = Parser.parse_bool_expression()
+
+            if Parser.lexer.next.kind != 'CLOSE_PAR':
+                raise Exception("[Parser] Expected ')'")
+            Parser.lexer.select_next()
+
+            if Parser.lexer.next.kind != 'OPEN_IF_BRA':
+                raise Exception("[Parser] Expected 'then'")
+            Parser.lexer.select_next()
+
+            then_children = []
+            while Parser.lexer.next.kind not in ('ELSE', 'CLOSE_BRA', 'EOF'):
+                then_children.append(Parser.parse_statement())
+                while Parser.lexer.next.kind == 'END':
+                    Parser.lexer.select_next()
+
+            then_block = Block(None, then_children)
+
+            if Parser.lexer.next.kind == 'ELSE':
+                Parser.lexer.select_next()
+                else_children = []
+                while Parser.lexer.next.kind not in ('CLOSE_BRA', 'EOF'):
+                    else_children.append(Parser.parse_statement())
+                    while Parser.lexer.next.kind == 'END':
+                        Parser.lexer.select_next()
+
+                if Parser.lexer.next.kind != 'CLOSE_BRA':
+                    raise Exception("[Parser] Expected 'end'")
+                Parser.lexer.select_next()
+
+                return If(None, [condition, then_block, Block(None, else_children)])
+
+            if Parser.lexer.next.kind != 'CLOSE_BRA':
+                raise Exception("[Parser] Expected 'end'")
+            Parser.lexer.select_next()
+
+            return If(None, [condition, then_block])
+
+        if tok.kind == 'WHILE':
+            Parser.lexer.select_next()
+
+            if Parser.lexer.next.kind != 'OPEN_PAR':
+                raise Exception("[Parser] Expected '('")
+            Parser.lexer.select_next()
+
+            condition = Parser.parse_bool_expression()
+
+            if Parser.lexer.next.kind != 'CLOSE_PAR':
+                raise Exception("[Parser] Expected ')'")
+            Parser.lexer.select_next()
+
+            body = Parser.parse_block()
+            return While(None, [condition, body])
 
         if tok.kind == 'IDEN':
             # Assignment: IDEN ASSIGN Expression
@@ -243,7 +385,7 @@ class Parser:
             if Parser.lexer.next.kind != 'ASSIGN':
                 raise Exception("[Parser] Esperado '=' após identificador em atribuição")
             Parser.lexer.select_next()
-            expr = Parser.parse_expression()
+            expr = Parser.parse_bool_expression()
             return Assignment(None, [Identifier(ident_name, []), expr])
 
         if tok.kind == 'PRINT':
@@ -252,7 +394,7 @@ class Parser:
             if Parser.lexer.next.kind != 'OPEN_PAR':
                 raise Exception("[Parser] Esperado '(' após PRINT")
             Parser.lexer.select_next()
-            expr = Parser.parse_expression()
+            expr = Parser.parse_bool_expression()
             if Parser.lexer.next.kind != 'CLOSE_PAR':
                 raise Exception("[Parser] Esperado ')' após expressão de PRINT")
             Parser.lexer.select_next()
@@ -268,6 +410,37 @@ class Parser:
             return NoOp(None, [])
 
         raise Exception(f"[Parser] Instrução inválida começando em token {tok.kind}")
+
+    @staticmethod
+    def parse_bool_expression():
+        node = Parser.parse_bool_term()
+
+        while Parser.lexer.next.kind == 'OR':
+            Parser.lexer.select_next()
+            node = BinOp('OR', [node, Parser.parse_bool_term()])
+
+        return node
+
+    @staticmethod
+    def parse_bool_term():
+        node = Parser.parse_rel_expression()
+
+        while Parser.lexer.next.kind == 'AND':
+            Parser.lexer.select_next()
+            node = BinOp('AND', [node, Parser.parse_rel_expression()])
+
+        return node
+
+    @staticmethod
+    def parse_rel_expression():
+        node = Parser.parse_expression()
+
+        while Parser.lexer.next.kind in ('EQ', 'LT', 'GT'):
+            op = Parser.lexer.next.kind
+            Parser.lexer.select_next()
+            node = BinOp(op, [node, Parser.parse_expression()])
+
+        return node
 
     @staticmethod
     def parse_expression():
@@ -312,41 +485,52 @@ class Parser:
         if Parser.lexer.next is None:
             raise Exception("[Parser] Unexpected end of input")
 
+        unary_ops = []
+        while Parser.lexer.next.kind in ('PLUS', 'MINUS', 'NOT'):
+            unary_ops.append(Parser.lexer.next.kind)
+            Parser.lexer.select_next()
+
         if Parser.lexer.next.kind == 'INT':
             resultado = Parser.lexer.next.value
             Parser.lexer.select_next()
-            return IntVal(resultado, [])
+            node = IntVal(resultado, [])
         
-        if Parser.lexer.next.kind == 'IDEN':
+        elif Parser.lexer.next.kind == 'IDEN':
             name = Parser.lexer.next.value
             Parser.lexer.select_next()
-            return Identifier(name, [])
+            node = Identifier(name, [])
 
-        if Parser.lexer.next.kind == 'PLUS':
-            op = Parser.lexer.next.kind
+        elif Parser.lexer.next.kind == 'READ':
             Parser.lexer.select_next()
-            filho = Parser.parse_factor()
-            return UnOp(op, [filho])
 
-        if Parser.lexer.next.kind == 'MINUS':
-            op = Parser.lexer.next.kind
+            if Parser.lexer.next.kind != 'OPEN_PAR':
+                raise Exception("[Parser] Expected '(' after read")
             Parser.lexer.select_next()
-            filho = Parser.parse_factor()
-            return UnOp(op, [filho])
 
-        if Parser.lexer.next.kind == 'OPEN_PAR':
+            if Parser.lexer.next.kind != 'CLOSE_PAR':
+                raise Exception("[Parser] Expected ')' after read(")
+            Parser.lexer.select_next()
+
+            node = Read(None, [])
+
+        elif Parser.lexer.next.kind == 'OPEN_PAR':
             Parser.lexer.select_next() 
-            exp = Parser.parse_expression()
+            exp = Parser.parse_bool_expression()
 
             if Parser.lexer.next is None or Parser.lexer.next.kind != 'CLOSE_PAR':
                 raise Exception("[Parser] Expected closing parenthesis")
             
             Parser.lexer.select_next()
-            
-            return exp
+
+            node = exp
         
-        # Token inesperado
-        raise Exception(f"[Parser] Unexpected token {Parser.lexer.next.kind}")
+        else:
+            raise Exception(f"[Parser] Unexpected token {Parser.lexer.next.kind}")
+
+        for op in reversed(unary_ops):
+            node = UnOp(op, [node])
+
+        return node
 
     @staticmethod
     def run(code: str):
