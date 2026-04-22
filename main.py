@@ -82,6 +82,9 @@ class BinOp(Node):
                 return Variable(_to_string(left) + _to_string(right), "string")
             raise Exception("[Semantic] Operação '+' inválida para tipos fornecidos")
 
+        if op == "CONCAT":
+            return Variable(_to_string(left) + _to_string(right), "string")
+
         if op in ("MINUS", "MULT", "DIV"):
             _ensure_type(left, "number", op)
             _ensure_type(right, "number", op)
@@ -322,6 +325,11 @@ class Lexer:
             self.next = Token('EQ', '==')
             return
 
+        if ch == '.' and self.position + 1 < tamanho and fonte[self.position + 1] == '.':
+            self.position += 2
+            self.next = Token('CONCAT', '..')
+            return
+
         if ch == ':':
             self.position += 1
             self.next = Token('COLON', ':')
@@ -424,12 +432,13 @@ class Parser:
             ident = Identifier(Parser.lexer.next.value, [])
             Parser.lexer.select_next()
 
-            if Parser.lexer.next.kind != 'COLON':
-                raise Exception("[Parser] Esperado ':' após identificador")
-            Parser.lexer.select_next()
+            # Lua-style declaration: local id type
+            # Keep ':' optional for compatibility with previous format.
+            if Parser.lexer.next.kind == 'COLON':
+                Parser.lexer.select_next()
 
             if Parser.lexer.next.kind != 'TYPE':
-                raise Exception("[Parser] Esperado um tipo após ':'")
+                raise Exception("[Parser] Esperado tipo após identificador em declaração")
             var_type = Parser.lexer.next.value
             Parser.lexer.select_next()
 
@@ -574,7 +583,7 @@ class Parser:
 
         resultado = Parser.parse_term()
 
-        while Parser.lexer.next is not None and Parser.lexer.next.kind in ('PLUS', 'MINUS'):
+        while Parser.lexer.next is not None and Parser.lexer.next.kind in ('PLUS', 'MINUS', 'CONCAT'):
             op = Parser.lexer.next.kind
             Parser.lexer.select_next()
 
