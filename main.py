@@ -19,9 +19,6 @@ class Variable:
     def __init__(self, value, vtype: str):
         self.value = value
         self.type = vtype
-
-    def clone(self):
-        return Variable(self.value, self.type)
     
 class SymbolTable:
     def __init__(self):
@@ -35,12 +32,13 @@ class SymbolTable:
         init = 0 if vtype == "number" else ("" if vtype == "string" else False)
         self._table[name] = Variable(init, vtype)
 
-    def get(self, name: str) -> Variable:
+    def get_value(self, name: str) -> Variable:
         if name not in self._table:
             raise Exception(f"[Semantic] Variável '{name}' não definida")
-        return self._table[name].clone()
+        var = self._table[name]
+        return Variable(var.value, var.type)
 
-    def set(self, name: str, new_var: Variable) -> None:
+    def set_value(self, name: str, new_var: Variable) -> None:
         if name not in self._table:
             raise Exception(f"[Semantic] Variável '{name}' não definida")
         old = self._table[name]
@@ -154,14 +152,14 @@ class UnOp(Node):
 class Identifier(Node):
     # value = nome da variável (string), sem filhos
     def evaluate(self, st: SymbolTable):
-        return st.get(self.value)
+        return st.get_value(self.value)
 
 class Assignment(Node):
     # children[0] = Identifier (NÃO avaliar), children[1] = expressão
     def evaluate(self, st: SymbolTable):
         name = self.children[0].value
         val = self.children[1].evaluate(st)
-        st.set(name, val)
+        st.set_value(name, val)
         # sem retorno
 
 
@@ -175,7 +173,7 @@ class VarDec(Node):
             rhs = self.children[1].evaluate(st)
             if rhs.type != self.value:
                 raise Exception(f"[Semantic] Incompatível: '{ident.value}' é {self.value} e recebeu {rhs.type}")
-            st.set(ident.value, rhs)
+            st.set_value(ident.value, rhs)
 
 class Print(Node):
     # children[0] = expressão
