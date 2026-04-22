@@ -16,20 +16,37 @@ class PrePro:
 # Tabela de Símbolos
 # =========================
 class Variable:
-    def __init__(self, value: int):
-        self.value = int(value)
+    def __init__(self, value, vtype: str):
+        self.value = value
+        self.type = vtype
+
+    def clone(self):
+        return Variable(self.value, self.type)
     
 class SymbolTable:
     def __init__(self):
         self._table = {}
 
-    def get_value(self, name: str) -> int:
+    def create_variable(self, name: str, vtype: str) -> None:
+        if name in self._table:
+            raise Exception(f"[Semantic] Variável '{name}' já declarada")
+        if vtype not in ("number", "string", "boolean"):
+            raise Exception(f"[Semantic] Tipo inválido: {vtype}")
+        init = 0 if vtype == "number" else ("" if vtype == "string" else False)
+        self._table[name] = Variable(init, vtype)
+
+    def get(self, name: str) -> Variable:
         if name not in self._table:
             raise Exception(f"[Semantic] Variável '{name}' não definida")
-        return int(self._table[name].value)
+        return self._table[name].clone()
 
-    def set_value(self, name: str, value: int) -> None:
-        self._table[name] = Variable(int(value))
+    def set(self, name: str, new_var: Variable) -> None:
+        if name not in self._table:
+            raise Exception(f"[Semantic] Variável '{name}' não definida")
+        old = self._table[name]
+        if old.type != new_var.type:
+            raise Exception(f"[Semantic] Incompatível: '{name}' é {old.type} e recebeu {new_var.type}")
+        old.value = new_var.value
 
 class Node(ABC):
     def __init__(self, value, children):
@@ -40,52 +57,81 @@ class Node(ABC):
     def evaluate(self, st):
         pass
 
+
+def _ensure_type(var: Variable, want: str, ctx: str):
+    if var.type != want:
+        raise Exception(f"[Semantic] {ctx}: esperado {want}, recebi {var.type}")
+
+
+def _to_string(v: Variable) -> str:
+    if v.type == "boolean":
+        return "true" if v.value else "false"
+    return str(v.value)
+
 class BinOp(Node):
     def __init__(self, value, children):
         super().__init__(value, children)
 
     def evaluate(self, st):
-        resultado = 0
         left = self.children[0].evaluate(st)
         right = self.children[1].evaluate(st)
+        op = self.value
 
-        if self.value == "PLUS":
-            resultado = left + right
+        if op == "PLUS":
+            if left.type == "number" and right.type == "number":
+                return Variable(left.value + right.value, "number")
+            if left.type == "string" or right.type == "string":
+                return Variable(_to_string(left) + _to_string(right), "string")
+            raise Exception("[Semantic] Operação '+' inválida para tipos fornecidos")
 
-        if self.value == "MINUS":
-            resultado = left - right
-
-        if self.value == "DIV":
-            if right == 0:
+        if op in ("MINUS", "MULT", "DIV"):
+            _ensure_type(left, "number", op)
+            _ensure_type(right, "number", op)
+            if op == "MINUS":
+                return Variable(left.value - right.value, "number")
+            if op == "MULT":
+                return Variable(left.value * right.value, "number")
+            if right.value == 0:
                 raise Exception("[Semantic] Division by zero")
-            resultado = left // right
+            return Variable(left.value // right.value, "number")
 
-        if self.value == "MULT":
-            resultado = left * right
+        if op == "EQ":
+            if left.type != right.type:
+                raise Exception("[Semantic] Comparação '==' requer mesmo tipo")
+            return Variable(left.value == right.value, "boolean")
 
-        if self.value == "EQ":
-            resultado = 1 if left == right else 0
+        if op in ("LT", "GT"):
+            if left.type == right.type and left.type in ("number", "string"):
+                if op == "LT":
+                    return Variable(left.value < right.value, "boolean")
+                return Variable(left.value > right.value, "boolean")
+            raise Exception(f"[Semantic] Operador '{op}' requer dois numbers ou duas strings")
 
-        if self.value == "LT":
-            resultado = 1 if left < right else 0
+        if op in ("AND", "OR"):
+            _ensure_type(left, "boolean", op)
+            _ensure_type(right, "boolean", op)
+            if op == "AND":
+                return Variable(left.value and right.value, "boolean")
+            return Variable(left.value or right.value, "boolean")
 
-        if self.value == "GT":
-            resultado = 1 if left > right else 0
-
-        if self.value == "AND":
-            resultado = 1 if (left and right) else 0
-
-        if self.value == "OR":
-            resultado = 1 if (left or right) else 0
-
-        return resultado 
+        raise Exception(f"[Semantic] Operador binário desconhecido: {op}")
 
 class IntVal(Node):
     def __init__(self, value, children):
         super().__init__(value, children)
 
     def evaluate(self, st):
-        return self.value
+        return Variable(int(self.value), "number")
+
+
+class StringVal(Node):
+    def evaluate(self, st):
+        return Variable(str(self.value), "string")
+
+
+class BoolVal(Node):
+    def evaluate(self, st):
+        return Variable(bool(self.value), "boolean")
     
 class UnOp(Node):
     def __init__(self, value, children):
@@ -95,32 +141,50 @@ class UnOp(Node):
         val = self.children[0].evaluate(st)
 
         if self.value == "PLUS":
-            return val
+            _ensure_type(val, "number", "unário +")
+            return Variable(+val.value, "number")
 
         if self.value == "NOT":
-            return 0 if val else 1
-        
-        else:
-            return -val
+            _ensure_type(val, "boolean", "not")
+            return Variable(not val.value, "boolean")
+
+        _ensure_type(val, "number", "unário -")
+        return Variable(-val.value, "number")
         
 class Identifier(Node):
     # value = nome da variável (string), sem filhos
     def evaluate(self, st: SymbolTable):
-        return st.get_value(self.value)
+        return st.get(self.value)
 
 class Assignment(Node):
     # children[0] = Identifier (NÃO avaliar), children[1] = expressão
     def evaluate(self, st: SymbolTable):
         name = self.children[0].value
         val = self.children[1].evaluate(st)
-        st.set_value(name, val)
+        st.set(name, val)
         # sem retorno
+
+
+class VarDec(Node):
+    # value = number|string|boolean
+    # children[0] = Identifier, children[1] opcional = expressão
+    def evaluate(self, st: SymbolTable):
+        ident = self.children[0]
+        st.create_variable(ident.value, self.value)
+        if len(self.children) > 1:
+            rhs = self.children[1].evaluate(st)
+            if rhs.type != self.value:
+                raise Exception(f"[Semantic] Incompatível: '{ident.value}' é {self.value} e recebeu {rhs.type}")
+            st.set(ident.value, rhs)
 
 class Print(Node):
     # children[0] = expressão
     def evaluate(self, st: SymbolTable):
         val = self.children[0].evaluate(st)
-        print(val)
+        if val.type == "boolean":
+            print("true" if val.value else "false")
+        else:
+            print(val.value)
         # sem retorno
 
 class Block(Node):
@@ -138,20 +202,25 @@ class NoOp(Node):
 class If(Node):
     def evaluate(self, st: SymbolTable):
         cond = self.children[0].evaluate(st)
-        if cond:
+        _ensure_type(cond, "boolean", "if")
+        if cond.value:
             self.children[1].evaluate(st)
         elif len(self.children) > 2:
             self.children[2].evaluate(st)
 
 class While(Node):
     def evaluate(self, st: SymbolTable):
-        while self.children[0].evaluate(st):
+        while True:
+            cond = self.children[0].evaluate(st)
+            _ensure_type(cond, "boolean", "while")
+            if not cond.value:
+                break
             self.children[1].evaluate(st)
 
 class Read(Node):
     def evaluate(self, st: SymbolTable):
         try:
-            return int(input())
+            return Variable(int(input()), "number")
         except Exception:
             raise Exception("[Semantic] Invalid input for read()")
 
@@ -167,6 +236,12 @@ class Lexer:
         "else": "ELSE",
         "while": "WHILE",
         "read": "READ",
+        "local": "VAR",
+        "true": "BOOL",
+        "false": "BOOL",
+        "string": "TYPE",
+        "number": "TYPE",
+        "boolean": "TYPE",
         "then": "OPEN_IF_BRA",
         "do": "OPEN_BRA",
         "end": "CLOSE_BRA",
@@ -191,6 +266,19 @@ class Lexer:
         # End of input
         if self.position >= tamanho:
             self.next = Token('EOF', '')
+            return
+
+        # String literal: everything between double quotes
+        if fonte[self.position] == '"':
+            self.position += 1
+            start = self.position
+            while self.position < tamanho and fonte[self.position] != '"':
+                self.position += 1
+            if self.position >= tamanho:
+                raise Exception("[Lexer] String sem aspas de fechamento")
+            lexeme = fonte[start:self.position]
+            self.position += 1
+            self.next = Token('STR', lexeme)
             return
 
         ch = fonte[self.position]
@@ -236,6 +324,11 @@ class Lexer:
             self.next = Token('EQ', '==')
             return
 
+        if ch == ':':
+            self.position += 1
+            self.next = Token('COLON', ':')
+            return
+
         if ch == '<':
             self.position += 1
             self.next = Token('LT', '<')
@@ -269,9 +362,14 @@ class Lexer:
                 self.position += 1
             ident = fonte[start:self.position]
 
-            # >>> NÃO usar .upper()
             if ident in Lexer.RESERVED:
-                self.next = Token(Lexer.RESERVED[ident], ident)
+                kind = Lexer.RESERVED[ident]
+                if kind == 'BOOL':
+                    self.next = Token('BOOL', True if ident == 'true' else False)
+                elif kind == 'TYPE':
+                    self.next = Token('TYPE', ident)
+                else:
+                    self.next = Token(kind, ident)
             else:
                 self.next = Token('IDEN', ident)
             return
@@ -319,6 +417,30 @@ class Parser:
 
         if tok.kind == 'OPEN_BRA':
             return Parser.parse_block()
+
+        if tok.kind == 'VAR':
+            Parser.lexer.select_next()
+
+            if Parser.lexer.next.kind != 'IDEN':
+                raise Exception("[Parser] Esperado identificador após 'local'")
+            ident = Identifier(Parser.lexer.next.value, [])
+            Parser.lexer.select_next()
+
+            if Parser.lexer.next.kind != 'COLON':
+                raise Exception("[Parser] Esperado ':' após identificador")
+            Parser.lexer.select_next()
+
+            if Parser.lexer.next.kind != 'TYPE':
+                raise Exception("[Parser] Esperado um tipo após ':'")
+            var_type = Parser.lexer.next.value
+            Parser.lexer.select_next()
+
+            if Parser.lexer.next.kind == 'ASSIGN':
+                Parser.lexer.select_next()
+                expr = Parser.parse_bool_expression()
+                return VarDec(var_type, [ident, expr])
+
+            return VarDec(var_type, [ident])
 
         if tok.kind == 'IF':
             Parser.lexer.select_next()
@@ -497,6 +619,16 @@ class Parser:
             resultado = Parser.lexer.next.value
             Parser.lexer.select_next()
             node = IntVal(resultado, [])
+
+        elif Parser.lexer.next.kind == 'STR':
+            resultado = Parser.lexer.next.value
+            Parser.lexer.select_next()
+            node = StringVal(resultado, [])
+
+        elif Parser.lexer.next.kind == 'BOOL':
+            resultado = Parser.lexer.next.value
+            Parser.lexer.select_next()
+            node = BoolVal(resultado, [])
         
         elif Parser.lexer.next.kind == 'IDEN':
             name = Parser.lexer.next.value
