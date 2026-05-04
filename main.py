@@ -16,10 +16,6 @@ class Code:
         Code.instructions.append(code)
 
     @staticmethod
-    def clear() -> None:
-        Code.instructions = []
-
-    @staticmethod
     def dump(filename: str) -> None:
         with open(filename, 'w', encoding='utf-8') as f:
             f.write("section .data\n  format_out: db \"%d\", 10, 0\n  format_in:  db \"%d\", 0\n  scan_int:   dd 0\n\n")
@@ -489,8 +485,7 @@ def main():
             ast.evaluate(st)
         else:
             st = SymbolTable()
-            Code.clear()
-            Node.id_counter = 0
+            Node.id = 0
             ast.generate(st)
             asm_out = os.path.splitext(filename)[0] + ".asm"
             Code.dump(asm_out)
