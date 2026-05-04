@@ -35,9 +35,6 @@ class Variable:
         self.type = vtype
         self.shift = shift
 
-    def clone(self):
-        return Variable(self.value, self.type, self.shift)
-
 class SymbolTable:
     def __init__(self):
         self._table = {}
@@ -57,7 +54,7 @@ class SymbolTable:
     def get_value(self, name: str) -> Variable:
         if name not in self._table:
             raise Exception(f"[Semantic] Variável '{name}' não definida")
-        return self._table[name].clone()
+        return self._table[name]
 
     def set_value(self, name: str, new_var: Variable) -> None:
         if name not in self._table:
@@ -68,17 +65,17 @@ class SymbolTable:
         old.value = new_var.value
 
 class Node(ABC):
-    id_counter = 0
+    id = 0
 
     @staticmethod
-    def newId() -> int:
-        Node.id_counter += 1
-        return Node.id_counter
+    def new_id() -> int:
+        Node.id += 1
+        return Node.id
 
     def __init__(self, value, children):
         self.value = value
         self.children = children or []
-        self.uid = Node.newId()
+        self.uid = Node.new_id()
 
     @abstractmethod
     def evaluate(self, st):
