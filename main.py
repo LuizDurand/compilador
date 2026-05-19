@@ -128,6 +128,8 @@ class BinOp(Node):
                 raise Exception("[Semantic] Operador inválido")
             return Variable((left.value < right.value) if op == "LT" else (left.value > right.value), "boolean")
         if op in ("AND", "OR"):
+            _ensure_type(left, "boolean", op)
+            _ensure_type(right, "boolean", op)
             return Variable((left.value and right.value) if op == "AND" else (left.value or right.value), "boolean")
         raise Exception(f"[Semantic] Operador desconhecido")
 
@@ -153,7 +155,9 @@ class UnOp(Node):
     def evaluate(self, st):
         val = self.children[0].evaluate(st)
         if self.value == "PLUS": return Variable(+val.value, "number")
-        if self.value == "NOT": return Variable(not val.value, "boolean")
+        if self.value == "NOT":
+            _ensure_type(val, "boolean", self.value)
+            return Variable(not val.value, "boolean")
         return Variable(-val.value, "number")
 
     def generate(self, st):
@@ -252,7 +256,9 @@ class NoOp(Node):
 
 class If(Node):
     def evaluate(self, st):
-        if self.children[0].evaluate(st).value:
+        cond = self.children[0].evaluate(st)
+        _ensure_type(cond, "boolean", "IF")
+        if cond.value:
             result = self.children[1].evaluate(st)
             if result is not None:
                 return result
@@ -278,7 +284,11 @@ class If(Node):
 
 class While(Node):
     def evaluate(self, st):
-        while self.children[0].evaluate(st).value:
+        while True:
+            cond = self.children[0].evaluate(st)
+            _ensure_type(cond, "boolean", "WHILE")
+            if not cond.value:
+                break
             result = self.children[1].evaluate(st)
             if result is not None:
                 return result
@@ -699,16 +709,8 @@ def main():
         ast = Parser.run(cleaned)
         has_functions = re.search(r"\bfunction\b", cleaned) is not None
         has_function_nodes = _contains_function_nodes(ast)
-        if "--run" in sys.argv or has_functions or has_function_nodes:
-            st = SymbolTable()
-            ast.evaluate(st)
-        else:
-            st = SymbolTable()
-            Node.id = 0
-            ast.generate(st)
-            asm_out = os.path.splitext(filename)[0] + ".asm"
-            Code.dump(asm_out)
-            print(f"[OK] Assembly gerado: {asm_out}")
+        st = SymbolTable()
+        ast.evaluate(st)
     except Exception as e:
         print(str(e), file=sys.stderr)
         sys.exit(1)
