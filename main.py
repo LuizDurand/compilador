@@ -442,10 +442,26 @@ class Parser:
         Parser.lexer.select_next()
         params = []
         if Parser.lexer.next.kind != 'CLOSE_PAR':
-            params.append(Parser.parse_param_inline())
+            ident = Identifier(Parser.lexer.next.value, [])
+            Parser.lexer.select_next()
+            if Parser.lexer.next.kind == 'COLON':
+                Parser.lexer.select_next()
+            if Parser.lexer.next.kind != 'TYPE':
+                raise Exception("[Parser] Esperado tipo em parâmetro")
+            ptype = Parser.lexer.next.value
+            Parser.lexer.select_next()
+            params.append(VarDec(ptype, [ident]))
             while Parser.lexer.next.kind == 'COMMA':
                 Parser.lexer.select_next()
-                params.append(Parser.parse_param_inline())
+                ident = Identifier(Parser.lexer.next.value, [])
+                Parser.lexer.select_next()
+                if Parser.lexer.next.kind == 'COLON':
+                    Parser.lexer.select_next()
+                if Parser.lexer.next.kind != 'TYPE':
+                    raise Exception("[Parser] Esperado tipo em parâmetro")
+                ptype = Parser.lexer.next.value
+                Parser.lexer.select_next()
+                params.append(VarDec(ptype, [ident]))
             if Parser.lexer.next.kind != 'CLOSE_PAR':
                 raise Exception("[Parser] Esperado ')' nos parâmetros")
         Parser.lexer.select_next()
@@ -461,18 +477,6 @@ class Parser:
         return FuncDec(ret_type, [fname] + params + [Block(None, body_children)])
 
     @staticmethod
-    def parse_param_inline():
-        if Parser.lexer.next.kind != 'IDEN':
-            raise Exception("[Parser] Esperado identificador em parâmetro")
-        ident = Identifier(Parser.lexer.next.value, [])
-        Parser.lexer.select_next()
-        if Parser.lexer.next.kind == 'COLON':
-            Parser.lexer.select_next()
-        if Parser.lexer.next.kind != 'TYPE':
-            raise Exception("[Parser] Esperado tipo em parâmetro")
-        ptype = Parser.lexer.next.value
-        Parser.lexer.select_next()
-        return VarDec(ptype, [ident])
 
     @staticmethod
     def parse_block():
