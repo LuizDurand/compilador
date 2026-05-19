@@ -70,10 +70,6 @@ class SymbolTable:
             return
         raise Exception(f"[Semantic] Variável '{name}' não definida")
 
-    def define_function(self, name: str, func_node, ret_type: str) -> None:
-        if name in self._table:
-            raise Exception(f"[Semantic] Função/variável '{name}' já declarada")
-        self._table[name] = Variable(func_node, ret_type, shift=0, is_function=True)
 
 class Node(ABC):
     id = 0
@@ -95,10 +91,6 @@ class Node(ABC):
     @abstractmethod
     def generate(self, st):
         pass
-
-class ReturnSignal:
-    def __init__(self, var: Variable):
-        self.var = var
 
 def _ensure_type(var: Variable, want: str, ctx: str):
     if var.type != want:
@@ -229,8 +221,7 @@ class Print(Node):
 
 class Return(Node):
     def evaluate(self, st):
-        val = self.children[0].evaluate(st)
-        return ReturnSignal(val)
+        return self.children[0].evaluate(st)
     def generate(self, st):
         raise NotImplementedError("[Codegen] Return não suportado no R8")
 
@@ -242,7 +233,9 @@ class Block(Node):
                 result = c.evaluate(inner)
             else:
                 result = c.evaluate(st)
-            if isinstance(result, ReturnSignal):
+            if isinstance(c, Return):
+                return result
+            if result is not None:
                 return result
     def generate(self, st):
         for c in self.children: c.generate(st)
@@ -255,11 +248,11 @@ class If(Node):
     def evaluate(self, st):
         if self.children[0].evaluate(st).value:
             result = self.children[1].evaluate(st)
-            if isinstance(result, ReturnSignal):
+            if result is not None:
                 return result
         elif len(self.children) > 2:
             result = self.children[2].evaluate(st)
-            if isinstance(result, ReturnSignal):
+            if result is not None:
                 return result
 
     def generate(self, st):
@@ -281,7 +274,7 @@ class While(Node):
     def evaluate(self, st):
         while self.children[0].evaluate(st).value:
             result = self.children[1].evaluate(st)
-            if isinstance(result, ReturnSignal):
+            if result is not None:
                 return result
 
     def generate(self, st):
@@ -306,16 +299,13 @@ class Read(Node):
 class FuncDec(Node):
     def evaluate(self, st):
         name = self.children[0].value
-        st.define_function(name, self, self.value)
+        if name in st._table:
+            raise Exception(f"[Semantic] Função/variável '{name}' já declarada")
+        st._table[name] = Variable(self, self.value, shift=0, is_function=True)
 
     def generate(self, st):
         raise NotImplementedError("[Codegen] Funções não suportadas no R8")
 
-    def params(self):
-        return self.children[1:-1]
-
-    def body(self):
-        return self.children[-1]
 
 class FuncCall(Node):
     def evaluate(self, st):
@@ -323,7 +313,7 @@ class FuncCall(Node):
         if not sym.is_function:
             raise Exception(f"[Semantic] '{self.value}' não é função")
         func = sym.value
-        decl_params = func.params()
+        decl_params = func.children[1:-1]
         if len(decl_params) != len(self.children):
             raise Exception(f"[Semantic] Chamada de '{self.value}' com {len(self.children)} arg(s); esperados {len(decl_params)}")
         call_st = SymbolTable(parent=st)
@@ -335,14 +325,12 @@ class FuncCall(Node):
             if aval.type != ptype:
                 raise Exception(f"[Semantic] Parâmetro '{pname}' espera {ptype}, recebeu {aval.type}")
             call_st.set_value(pname, aval)
-        result = func.body().evaluate(call_st)
+        result = func.children[-1].evaluate(call_st)
         if result is None:
             raise Exception(f"[Semantic] Função '{self.value}' deveria retornar {sym.type}, mas não retornou")
-        if not isinstance(result, ReturnSignal):
-            raise Exception("[Semantic] Retorno inválido de função")
-        if result.var.type != sym.type:
-            raise Exception(f"[Semantic] Retorno de '{self.value}' deveria ser {sym.type}, mas foi {result.var.type}")
-        return result.var
+        if result.type != sym.type:
+            raise Exception(f"[Semantic] Retorno de '{self.value}' deveria ser {sym.type}, mas foi {result.type}")
+        return result
 
     def generate(self, st):
         raise NotImplementedError("[Codegen] Chamada de função não suportada no R8")
@@ -427,6 +415,20 @@ class Parser:
         return Block(None, children)
 
     @staticmethod
+    def parse_var_declaration():
+        Parser.lexer.select_next()
+        ident = Identifier(Parser.lexer.next.value, [])
+        Parser.lexer.select_next()
+        if Parser.lexer.next.kind == 'COLON':
+            Parser.lexer.select_next()
+        var_type = Parser.lexer.next.value
+        Parser.lexer.select_next()
+        if Parser.lexer.next.kind == 'ASSIGN':
+            Parser.lexer.select_next()
+            return VarDec(var_type, [ident, Parser.parse_bool_expression()])
+        return VarDec(var_type, [ident])
+
+    @staticmethod
     def parse_func_declaration():
         if Parser.lexer.next.kind != 'FUNC':
             raise Exception("[Parser] Esperado 'function'")
@@ -440,10 +442,10 @@ class Parser:
         Parser.lexer.select_next()
         params = []
         if Parser.lexer.next.kind != 'CLOSE_PAR':
-            params.append(Parser.parse_param())
+            params.append(Parser.parse_param_inline())
             while Parser.lexer.next.kind == 'COMMA':
                 Parser.lexer.select_next()
-                params.append(Parser.parse_param())
+                params.append(Parser.parse_param_inline())
             if Parser.lexer.next.kind != 'CLOSE_PAR':
                 raise Exception("[Parser] Esperado ')' nos parâmetros")
         Parser.lexer.select_next()
@@ -459,7 +461,7 @@ class Parser:
         return FuncDec(ret_type, [fname] + params + [Block(None, body_children)])
 
     @staticmethod
-    def parse_param():
+    def parse_param_inline():
         if Parser.lexer.next.kind != 'IDEN':
             raise Exception("[Parser] Esperado identificador em parâmetro")
         ident = Identifier(Parser.lexer.next.value, [])
@@ -490,16 +492,7 @@ class Parser:
         tok = Parser.lexer.next
         if tok.kind == 'OPEN_BRA': return Parser.parse_block()
         if tok.kind == 'VAR':
-            Parser.lexer.select_next()
-            ident = Identifier(Parser.lexer.next.value, [])
-            Parser.lexer.select_next()
-            if Parser.lexer.next.kind == 'COLON': Parser.lexer.select_next()
-            var_type = Parser.lexer.next.value
-            Parser.lexer.select_next()
-            if Parser.lexer.next.kind == 'ASSIGN':
-                Parser.lexer.select_next()
-                return VarDec(var_type, [ident, Parser.parse_bool_expression()])
-            return VarDec(var_type, [ident])
+            return Parser.parse_var_declaration()
         if tok.kind == 'IF':
             Parser.lexer.select_next()
             Parser.lexer.select_next()
