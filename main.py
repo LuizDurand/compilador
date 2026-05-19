@@ -221,6 +221,8 @@ class Print(Node):
 
 class Return(Node):
     def evaluate(self, st):
+        if len(self.children) == 0:
+            return Variable(None, "void")
         return self.children[0].evaluate(st)
     def generate(self, st):
         raise NotImplementedError("[Codegen] Return não suportado no R8")
@@ -235,7 +237,7 @@ class Block(Node):
                 result = c.evaluate(st)
             if isinstance(c, Return):
                 return result
-            if result is not None:
+            if result is not None and isinstance(c, (Block, If, While)):
                 return result
     def generate(self, st):
         for c in self.children: c.generate(st)
@@ -327,7 +329,11 @@ class FuncCall(Node):
             call_st.set_value(pname, aval)
         result = func.children[-1].evaluate(call_st)
         if result is None:
+            if sym.type == "void":
+                return None
             raise Exception(f"[Semantic] Função '{self.value}' deveria retornar {sym.type}, mas não retornou")
+        if sym.type == "void":
+            return None
         if result.type != sym.type:
             raise Exception(f"[Semantic] Retorno de '{self.value}' deveria ser {sym.type}, mas foi {result.type}")
         return result
@@ -471,12 +477,12 @@ class Parser:
             Parser.lexer.select_next()
         body_children = []
         while Parser.lexer.next.kind != 'CLOSE_BRA':
+            if Parser.lexer.next.kind == 'EOF':
+                raise Exception("[Parser] EOF inesperado (esperado 'end')")
             body_children.append(Parser.parse_statement())
             while Parser.lexer.next.kind == 'END': Parser.lexer.select_next()
         Parser.lexer.select_next()
         return FuncDec(ret_type, [fname] + params + [Block(None, body_children)])
-
-    @staticmethod
 
     @staticmethod
     def parse_block():
@@ -484,6 +490,8 @@ class Parser:
         Parser.lexer.select_next()
         children = []
         while Parser.lexer.next.kind != 'CLOSE_BRA':
+            if Parser.lexer.next.kind == 'EOF':
+                raise Exception("[Parser] EOF inesperado (esperado 'end')")
             if Parser.lexer.next.kind == 'FUNC':
                 raise Exception("[Parser] Função não pode ser declarada dentro de bloco")
             children.append(Parser.parse_statement())
@@ -499,8 +507,12 @@ class Parser:
             return Parser.parse_var_declaration()
         if tok.kind == 'IF':
             Parser.lexer.select_next()
+            if Parser.lexer.next.kind != 'OPEN_PAR':
+                raise Exception("[Parser] Esperado '('")
             Parser.lexer.select_next()
             condition = Parser.parse_bool_expression()
+            if Parser.lexer.next.kind != 'CLOSE_PAR':
+                raise Exception("[Parser] Esperado ')'")
             Parser.lexer.select_next()
             Parser.lexer.select_next()
             then_children = []
@@ -519,13 +531,19 @@ class Parser:
             return If(None, [condition, Block(None, then_children)])
         if tok.kind == 'WHILE':
             Parser.lexer.select_next()
+            if Parser.lexer.next.kind != 'OPEN_PAR':
+                raise Exception("[Parser] Esperado '('")
             Parser.lexer.select_next()
             condition = Parser.parse_bool_expression()
+            if Parser.lexer.next.kind != 'CLOSE_PAR':
+                raise Exception("[Parser] Esperado ')'")
             Parser.lexer.select_next()
             body = Parser.parse_block()
             return While(None, [condition, body])
         if tok.kind == 'RETURN':
             Parser.lexer.select_next()
+            if Parser.lexer.next.kind in ('END', 'CLOSE_BRA', 'EOF'):
+                return Return(None, [])
             return Return(None, [Parser.parse_bool_expression()])
         if tok.kind == 'IDEN':
             ident_name = tok.value
@@ -548,8 +566,12 @@ class Parser:
             return Assignment(None, [Identifier(ident_name, []), Parser.parse_bool_expression()])
         if tok.kind == 'PRINT':
             Parser.lexer.select_next()
+            if Parser.lexer.next.kind != 'OPEN_PAR':
+                raise Exception("[Parser] Esperado '('")
             Parser.lexer.select_next()
             expr = Parser.parse_bool_expression()
+            if Parser.lexer.next.kind != 'CLOSE_PAR':
+                raise Exception("[Parser] Esperado ')'")
             Parser.lexer.select_next()
             return Print(None, [expr])
         if tok.kind in ('END', 'EOF'): return NoOp(None, [])
@@ -622,12 +644,18 @@ class Parser:
                 node = Identifier(name, [])
         elif Parser.lexer.next.kind == 'READ':
             Parser.lexer.select_next()
+            if Parser.lexer.next.kind != 'OPEN_PAR':
+                raise Exception("[Parser] Esperado '('")
             Parser.lexer.select_next()
+            if Parser.lexer.next.kind != 'CLOSE_PAR':
+                raise Exception("[Parser] Esperado ')'")
             Parser.lexer.select_next()
             node = Read(None, [])
         elif Parser.lexer.next.kind == 'OPEN_PAR':
             Parser.lexer.select_next()
             node = Parser.parse_bool_expression()
+            if Parser.lexer.next.kind != 'CLOSE_PAR':
+                raise Exception("[Parser] Esperado ')'")
             Parser.lexer.select_next()
         else: raise Exception("[Parser] Inválido")
         for op in reversed(unary_ops): node = UnOp(op, [node])
