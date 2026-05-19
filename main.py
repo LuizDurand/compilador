@@ -122,6 +122,10 @@ class BinOp(Node):
             if left.type != right.type: raise Exception("[Semantic] Tipos diferentes")
             return Variable(left.value == right.value, "boolean")
         if op in ("LT", "GT"):
+            if left.type != right.type:
+                raise Exception("[Semantic] Tipos diferentes")
+            if left.type not in ("number", "string"):
+                raise Exception("[Semantic] Operador inválido")
             return Variable((left.value < right.value) if op == "LT" else (left.value > right.value), "boolean")
         if op in ("AND", "OR"):
             return Variable((left.value and right.value) if op == "AND" else (left.value or right.value), "boolean")
@@ -366,6 +370,8 @@ class Lexer:
             self.position += 1
             start = self.position
             while self.position < tamanho and fonte[self.position] != '"': self.position += 1
+            if self.position >= tamanho:
+                raise Exception("[Lexer] String sem aspas de fechamento")
             lexeme = fonte[start:self.position]
             self.position += 1
             self.next = Token('STR', lexeme)
@@ -427,6 +433,8 @@ class Parser:
         Parser.lexer.select_next()
         if Parser.lexer.next.kind == 'COLON':
             Parser.lexer.select_next()
+        if Parser.lexer.next.kind != 'TYPE':
+            raise Exception("[Parser] Esperado tipo")
         var_type = Parser.lexer.next.value
         Parser.lexer.select_next()
         if Parser.lexer.next.kind == 'ASSIGN':
@@ -514,6 +522,8 @@ class Parser:
             if Parser.lexer.next.kind != 'CLOSE_PAR':
                 raise Exception("[Parser] Esperado ')'")
             Parser.lexer.select_next()
+            if Parser.lexer.next.kind != 'OPEN_IF_BRA':
+                raise Exception("[Parser] Esperado 'then'")
             Parser.lexer.select_next()
             then_children = []
             while Parser.lexer.next.kind not in ('ELSE', 'CLOSE_BRA', 'EOF'):
@@ -669,6 +679,14 @@ class Parser:
         if Parser.lexer.next.kind != 'EOF': raise Exception("[Parser] Fim inválido")
         return ast
 
+def _contains_function_nodes(node):
+    if isinstance(node, (FuncDec, FuncCall, Return)):
+        return True
+    for child in getattr(node, "children", []):
+        if _contains_function_nodes(child):
+            return True
+    return False
+
 def main():
     if len(sys.argv) < 2:
         print("[Main] Uso: python3 main.py arquivo.lua")
@@ -680,7 +698,8 @@ def main():
         cleaned = PrePro.filter(raw_code + "\n")
         ast = Parser.run(cleaned)
         has_functions = re.search(r"\bfunction\b", cleaned) is not None
-        if "--run" in sys.argv or has_functions:
+        has_function_nodes = _contains_function_nodes(ast)
+        if "--run" in sys.argv or has_functions or has_function_nodes:
             st = SymbolTable()
             ast.evaluate(st)
         else:
