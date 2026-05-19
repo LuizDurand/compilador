@@ -652,12 +652,10 @@ def main():
         cleaned = PrePro.filter(raw_code + "\n")
         ast = Parser.run(cleaned)
         has_functions = re.search(r"\bfunction\b", cleaned) is not None
-        if "--run" in sys.argv:
+        if "--run" in sys.argv or has_functions:
             st = SymbolTable()
             ast.evaluate(st)
         else:
-            if has_functions:
-                raise Exception("[Codegen] R9: geração de código desabilitada para programas com funções")
             st = SymbolTable()
             Node.id = 0
             ast.generate(st)
